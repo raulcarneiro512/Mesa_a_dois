@@ -11,7 +11,7 @@
 *{box-sizing:border-box}body{background:#12171d;color:#f4f6f8;margin:0;font:15px system-ui;color-scheme:dark}header{background:#1a2129;border-bottom:1px solid #303944}main,nav{width:min(1100px,92%);margin:auto}nav,.row,.tabs,.scores,.brand{display:flex;align-items:center;gap:12px}nav{height:80px;justify-content:space-between}.brand{font-size:22px;font-weight:850;letter-spacing:-1px}.logo{width:38px;height:38px;flex:none}.brand{gap:8px}button,input,select,textarea{font:inherit;color:inherit;background:#212a34;border:1px solid #36414d;border-radius:10px;padding:11px 14px;max-width:100%}button,select{cursor:pointer}button{font-weight:650}button:hover{filter:brightness(1.2)}.green{background:#44e29e;color:#07251b;border:none}.tabs button{background:none;border:0;color:#a4b2bf;border-radius:0;padding:16px 9px}.tabs .active{color:#50e5a6;box-shadow:0 2px #50e5a6}h1{font-size:clamp(29px,4vw,40px);letter-spacing:-1.6px;margin:0}small,p,footer{color:#a4b2bf}.top{margin:42px 0 24px;justify-content:space-between}.tools{margin-bottom:23px;font-size:14px}.tools input{flex:1;min-width:0}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}article{background:#1d252e;border:1px solid #303945;border-radius:16px;overflow:hidden;cursor:pointer;transition:.2s}article:hover{transform:translateY(-3px);border-color:#59967f}.photo{aspect-ratio:1.82;background-size:cover;background-position:center;padding:14px}.badge{display:inline-block;background:#10161ded;color:#51e6aa;padding:6px 11px;font-size:12px;font-weight:700;border-radius:20px}.b1{color:#ff9784}.b2{color:#dde3ea}.b3{color:#85caff}.info{padding:17px 19px}h2{font-size:21px;letter-spacing:-.6px;margin:0 0 4px;overflow-wrap:anywhere}.scores{justify-content:space-between;margin-top:18px;border-top:1px solid #34404c;padding-top:14px}.score{display:flex;align-items:center;gap:7px;font-size:17px;color:#ffab66}.score:last-child{color:#75bfff}b{font-size:12px;background:#ffffff0d;padding:5px 7px;border-radius:7px}.dim{color:#485360}footer{text-align:center;padding:32px;font-size:13px}footer button,.link{background:none;border:0;text-decoration:underline;color:#afbfce;padding:6px}dialog{width:min(460px,94%);background:#19212a;color:white;border:1px solid #394655;border-radius:18px;padding:24px}dialog::backdrop{background:#05090ec9}label{display:block;margin:14px 0 5px;font-size:14px}form input,textarea,form select{width:100%}textarea{resize:vertical}.stars button{padding:3px 7px;font-size:24px;background:none;border:0}.lit{color:#45e09c}.end{justify-content:space-between;margin-top:20px}a{color:#69caff}.empty{padding:40px 0;text-align:center}.current{border-color:#44e29e;color:#44e29e}
 @media(max-width:1000px){.grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:730px){nav{height:auto;flex-wrap:wrap;padding-top:16px;gap:4px}.tabs{order:3;width:100%;justify-content:center}.brand{font-size:19px}.top{margin:26px 0 18px}.tools{flex-wrap:wrap;gap:8px}.tools input{flex:100%}.tools select{flex:1;min-width:0;padding:10px 6px}.grid{grid-template-columns:1fr;gap:17px}.score{font-size:16px}.info{padding:15px}.green{padding:11px}.scores{gap:3px}}
-</style>
+.pick{display:flex;gap:8px;margin-top:6px}.pick button{flex:1;color:#55e6ac;padding:11px 4px}.unavailable{text-align:center;margin-top:10%;color:#a4b2bf}#hint{display:block}#editor[inert]{opacity:.7}</style>
 <style>[hidden]{display:none!important}#gate{width:min(90%,390px);margin:14vh auto;padding:28px;background:#1d252e;border-radius:20px}#gate button{width:100%;margin-top:22px}#gate p{line-height:1.5}</style>
 <style>
 body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
@@ -47,7 +47,7 @@ function showApp(ok){
  gate.hidden=ok
  document.querySelector('main').hidden=!ok
  document.querySelector('header').hidden=!ok
- if(!ok){modal.close();cards.replaceChildren();editor.replaceChildren();data=[];version=-1}
+ if(!ok){modal.close();cards.replaceChildren();editor.replaceChildren();data=[];releasePhotos();version=-1}
 }
 async function sync(){
  if(busy||modal.open||!userId)return
@@ -58,7 +58,7 @@ async function sync(){
  if(error)throw error
  if(version<row.versao){
  const first=version<0
- data=row.lugares;version=row.versao
+ data=row.lugares;releasePhotos();version=row.versao
  profiles.splice(0,2,...(who===row.pessoa1?['Eu','Ela']:['Ele','Eu']))
  showApp(true)
  if(first)tab(mode);else render()
@@ -69,17 +69,101 @@ async function sync(){
  statusLine.textContent='Sem sincronização. Tentando novamente…'
  }
 }
-async function save(next){
- if(!navigator.onLine)return alert('Sem internet. Mantenha esta tela aberta e salve quando a conexão voltar.')
- if(busy)return
- busy=true
+const storePhotos=()=>db.storage.from('mesa-fotos')
+const photos=new Map()
+function releasePhotos(){
+ for(const [key,p] of photos)if(!data.some(x=>x.photo===key)){
+  photos.delete(key);p.then(url=>URL.revokeObjectURL(url)).catch(()=>{})
+ }
+}
+function loadPhoto(key){
+ if(!/^[a-f0-9-]{36}\.jpg$/.test(key))return Promise.reject()
+ if(!photos.has(key))photos.set(key,storePhotos().download(key).then(({data,error})=>{
+  if(error)throw error
+  return URL.createObjectURL(data)
+ }).catch(err=>{photos.delete(key);throw err}))
+ return photos.get(key)
+}
+const lazyPhotos=new IntersectionObserver(entries=>{
+ for(const entry of entries)if(entry.isIntersecting){
+  const el=entry.target
+  lazyPhotos.unobserve(el)
+  loadPhoto(el.dataset.photo).then(url=>el.style.backgroundImage='url('+url+')').catch(()=>el.insertAdjacentHTML('beforeend','<div class=unavailable>Foto indisponível</div>'))
+ }
+},{rootMargin:'240px'})
+async function compressPhoto(file){
+ const img=new Image(),url=URL.createObjectURL(file)
  try{
- const {data:rows,error}=await db.from('mesa_diario').update({lugares:next,versao:version+1}).eq('id',1).eq('versao',version).select('versao')
- if(error)throw error
- if(!rows.length){alert('O diário mudou no outro aparelho. Copie sua anotação, feche e reabra o lugar para editar.');return}
- version++;data=next;modal.close();tab(mode)
- }catch{alert('Não foi possível salvar. Confira a conexão e tente novamente.')}
- finally{busy=false}
+  img.src=url;await img.decode()
+  const c=document.createElement('canvas'),scale=Math.min(1,1440/Math.max(img.naturalWidth,img.naturalHeight))
+  c.width=Math.max(1,Math.round(img.naturalWidth*scale));c.height=Math.max(1,Math.round(img.naturalHeight*scale))
+  const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height)
+  ctx.drawImage(img,0,0,c.width,c.height)
+  const blob=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',.84))
+  if(!blob||blob.size>4194304)throw Error()
+  return blob
+ }finally{URL.revokeObjectURL(url)}
+}
+let draftUrl
+function clearPreview(){if(draftUrl)URL.revokeObjectURL(draftUrl);draftUrl=null}
+modal.addEventListener('close',clearPreview)
+modal.addEventListener('cancel',e=>{if(busy)e.preventDefault()})
+function setupPhoto(x){
+ let photo=x.photo||null
+ const image=editor.querySelector('#food'),hint=editor.querySelector('#hint'),removeBtn=editor.querySelector('#removePhoto')
+ async function preview(){
+  clearPreview()
+  const current=photo
+  removeBtn.hidden=!photo;image.hidden=true;hint.textContent=''
+  if(!photo)return
+  try{
+   const src=photo instanceof Blob?(draftUrl=URL.createObjectURL(photo)):await loadPhoto(photo)
+   if(current===photo){image.src=src;image.hidden=false}
+  }catch{hint.textContent='Foto indisponível. A foto será mantida se você salvar.'}
+ }
+ removeBtn.onclick=()=>{photo=null;preview()}
+ for(const input of editor.querySelectorAll('input[type=file]'))input.onchange=async()=>{
+  const file=input.files[0];if(!file)return
+  input.value='';hint.textContent='Preparando foto…'
+  editor.inert=true
+  try{photo=await compressPhoto(file);if(image.isConnected&&modal.open)preview()}
+  catch{hint.textContent='Não foi possível abrir a foto. Tente uma imagem JPEG ou PNG.'}
+  finally{editor.inert=false}
+ }
+ preview()
+ return ()=>photo
+}
+async function removeFile(key){
+ try{const {error}=await storePhotos().remove([key]);if(error)throw error}
+ catch{alert('Não foi possível apagar um arquivo do armazenamento. Confira o bucket mesa-fotos.')}
+}
+async function save(next){
+ if(busy)return
+ if(!navigator.onLine)return alert('Reconecte e tente salvar novamente.')
+ busy=true;editor.inert=true
+ let uploaded,writing=false
+ const submit=editor.querySelector('.green')
+ submit.textContent='Salvando…'
+ try{
+  if(next[0]?.photo instanceof Blob){
+   const blob=next[0].photo
+   const key=crypto.randomUUID()+'.jpg'
+   const {error}=await storePhotos().upload(key,blob,{contentType:'image/jpeg'})
+   if(error)throw error
+   uploaded=key;next[0].photo=key
+  }
+  writing=true
+  const {data:rows,error}=await db.from('mesa_diario').update({lugares:next,versao:version+1}).eq('id',1).eq('versao',version).select('versao')
+  if(error)throw error
+  if(!rows.length){
+   if(uploaded)await removeFile(uploaded)
+   alert('O diário mudou no outro aparelho. Feche e reabra o lugar para editar.');return
+  }
+  const old=data.map(x=>x.photo).filter(key=>key&&!next.some(x=>x.photo===key))
+  version++;data=next;releasePhotos();modal.close();tab(mode)
+  for(const key of old)void removeFile(key)
+ }catch{alert(writing?'Falha ao confirmar. Confira a conexão e reabra o diário.':'Falha ao enviar a foto. Confira a conexão e se fotos.sql foi executado no Supabase.')}
+ finally{busy=false;editor.inert=false;submit.textContent='Salvar'}
 }
 async function init(){
  showApp(false)
@@ -116,14 +200,23 @@ function render(){
 let items=data.filter(x=>(x.status===3)===!!mode&&(!filterBy.selectedIndex||x.status===filterBy.selectedIndex-1)&&(x.name+' '+types[x.type]).toLowerCase().includes(query.value.toLowerCase().trim()))
 if(sortBy.selectedIndex)items.sort((a,b)=>sortBy.selectedIndex===1?a.name.localeCompare(b.name):avg(b)-avg(a))
 count.textContent=items.length+(items.length===1?' lugar':' lugares');empty.hidden=items.length>0
-cards.innerHTML=items.map(x=>`<article tabindex=0 role=button onclick="edit(${data.indexOf(x)})" onkeydown="if(event.key==='Enter')this.click()"><div class=photo style="background-image:url(${pics[x.type%8]})"><span class="badge b${x.status}">${['♥','×','•','♡'][x.status]}　${choices[x.status]}</span></div><div class=info><h2>${escapeText(x.name)}</h2><small>${types[x.type]}</small>${mode?'':`<div class=scores>${profiles.map((p,i)=>{let n=x.ratings[i];return `<span class=score><b>${p}</b><span>${!Number.isInteger(n)||n<0||n>5?'—':'★'.repeat(n)+'<span class=dim>'+'★'.repeat(5-n)+'</span>'}</span></span>`}).join('')}</div>`}</div></article>`).join('')
-
+lazyPhotos.disconnect();cards.innerHTML=items.map(x=>`<article tabindex=0 role=button onclick="edit(${data.indexOf(x)})" onkeydown="if(event.key==='Enter')this.click()"><div class=photo style="background-image:url(${pics[x.type%8]})"><span class="badge b${x.status}">${['♥','×','•','♡'][x.status]}　${choices[x.status]}</span></div><div class=info><h2>${escapeText(x.name)}</h2><small>${types[x.type]}</small>${mode?'':`<div class=scores>${profiles.map((p,i)=>{let n=x.ratings[i];return `<span class=score><b>${p}</b><span>${!Number.isInteger(n)||n<0||n>5?'—':'★'.repeat(n)+'<span class=dim>'+'★'.repeat(5-n)+'</span>'}</span></span>`}).join('')}</div>`}</div></article>`).join('')
+cards.querySelectorAll('.photo').forEach((el,i)=>{
+ if(items[i].photo){el.style.backgroundImage='none';el.dataset.photo=items[i].photo;lazyPhotos.observe(el)}
+})
 }
 function options(list,v){return list.map((s,i)=>`<option value="${i}" ${v===i?'selected':''}>${s}</option>`).join('')}
 function edit(index=-1,visited=false,previous){
 let x=previous||data[index]||{name:'',type:8,status:mode?3:2,ratings:[]},future=x.status===3&&!visited,ratings=[...x.ratings]
 editor.innerHTML=`<div class="row end" style="margin:0"><h2>${future?'Queremos ir':index<0?'Nova avaliação':'Nossa avaliação'}</h2><button type=button onclick="modal.close()">×</button></div>
 <label>Lugar</label><input id=place required maxlength=70 value="${escapeText(x.name)}" placeholder="Nome do restaurante">
+<label>Foto do prato</label>
+<img id=food hidden alt="Foto do prato" style="width:100%;max-height:42vh;object-fit:contain;border-radius:12px;background:#12171d">
+<input hidden type=file accept="image/*" capture="environment" id=camera>
+<input hidden type=file accept="image/*" id=gallery>
+<div class=pick><button type=button onclick="document.getElementById('camera').click()">Tirar foto</button><button type=button onclick="document.getElementById('gallery').click()">Galeria</button></div>
+<button type=button id=removePhoto class=link hidden>Remover foto</button>
+<small id=hint role=status></small>
 <label>Categoria</label><select id=kind>${options(types,x.type)}</select>
 ${future?'':profiles.map((p,i)=>`<label>${p}</label><div class=stars id=s${i}></div>`).join('')+'<label>Voltamos?</label><select id=decision>'+options(choices.slice(0,3),visited?2:x.status)+'</select>'}
 <label>Descrição rápida</label><textarea id=note maxlength=500 placeholder="O que vale pedir?">${escapeText(x.note)}</textarea>
@@ -131,7 +224,7 @@ ${future?'':profiles.map((p,i)=>`<label>${p}</label><div class=stars id=s${i}></
 <div class="row end">${index>=0?'<button type=button class=link id=del>Excluir</button>':''}${future&&index>=0?'<button id=went type=button>Já fomos</button>':''}<button class=green>Salvar</button></div>`
 function stars(i){let box=document.getElementById('s'+i);box.innerHTML=Array.from({length:6},(_,n)=>`<button type=button aria-label="${n} estrelas" class="${n?ratings[i]>=n?'lit':'dim':ratings[i]===0?'lit':''}">${n?'★':'0'}</button>`).join('');[...box.children].forEach((b,n)=>b.onclick=()=>{ratings[i]=ratings[i]===n?null:n;stars(i)})}
 if(!future){stars(0);stars(1)}
-let read=()=>({name:place.value.trim(),type:+kind.value,status:future?3:+decision.value,ratings,note:note.value,url:source.value.trim()})
+const getPhoto=setupPhoto(x);let read=()=>({photo:getPhoto(),name:place.value.trim(),type:+kind.value,status:future?3:+decision.value,ratings,note:note.value,url:source.value.trim()})
 if(index>=0){del.onclick=()=>{if(confirm('Excluir este lugar?'))save(data.filter((_,i)=>i!==index))};if(future)went.onclick=()=>edit(index,true,read())}
 editor.onsubmit=e=>{e.preventDefault();let item=read();if(!item.name)return alert('Digite o nome do lugar.');if(!future&&!ratings.some(Number.isInteger))return alert('Escolha ao menos uma nota de 0 a 5.');mode=+future;save([item,...data.filter((_,i)=>i!==index)])}
 modal.showModal()
